@@ -30,6 +30,11 @@ def _generate_fp(length: int = 16) -> str:
     return ''.join(random.choices(string.ascii_letters + string.digits, k=length))
 
 
+def _loads_json_bom_safe(resp: requests.Response) -> dict[str, Any]:
+    raw = resp.content.decode("utf-8-sig", errors="replace").strip()
+    return json.loads(raw)
+
+
 class DogePickBot:
     def __init__(self, email: str, password: str, api_key: str, status_callback=None, log_callback=None):
         self.session           = requests.Session()
@@ -73,7 +78,7 @@ class DogePickBot:
     def solve_captcha(self) -> str | None:
         try:
             self.set_status("PROCESSING")
-            res = requests.post(
+            r_in = requests.post(
                 "https://api.sctg.xyz/in.php",
                 data={
                     'key':     self.api_key,
@@ -83,7 +88,8 @@ class DogePickBot:
                     'json':    1,
                 },
                 timeout=30,
-            ).json()
+            )
+            res = _loads_json_bom_safe(r_in)
             if res.get('status') != 1:
                 raw_resp = json.dumps(res, ensure_ascii=False)
                 err_msg = str(res.get('request', raw_resp))
@@ -93,11 +99,12 @@ class DogePickBot:
             rid = res.get('request')
             for _ in range(40):
                 time.sleep(3)
-                g = requests.get(
+                r_get = requests.get(
                     f"https://api.sctg.xyz/res.php"
                     f"?key={self.api_key}&action=get&id={rid}&json=1",
                     timeout=30,
-                ).json()
+                )
+                g = _loads_json_bom_safe(r_get)
                 if g.get('status') == 1:
                     return g.get('request')
                 if g.get('request') == 'ERROR_CAPTCHA_UNSOLVABLE':
@@ -112,7 +119,7 @@ class DogePickBot:
             self.emit_log(
                 "error",
                 f"Captcha exception ({self.email})",
-                str(e),
+                f"{type(e).__name__}: {e}",
                 "Captcha Solver",
                 "Tarmoq ulanishini tekshirib qayta urining.",
             )
@@ -145,7 +152,7 @@ class DogePickBot:
                 self.set_status("ERROR")
                 return False, "Captcha Failed"
 
-            res = self.session.post(
+            post_resp = self.session.post(
                 f"https://{self.domain}/process.php",
                 data={
                     'action':             'login',
@@ -157,7 +164,8 @@ class DogePickBot:
                 },
                 headers=self.headers,
                 timeout=30,
-            ).json()
+            )
+            res = _loads_json_bom_safe(post_resp)
 
             if res.get('ret') == 1:
                 self.set_status("LOGGED IN")
@@ -173,7 +181,7 @@ class DogePickBot:
             self.emit_log(
                 "error",
                 f"Network Error ({self.email})",
-                str(e),
+                f"{type(e).__name__}: {e}",
                 "Network",
                 "Internet ulanishini tekshiring.",
             )
@@ -223,7 +231,7 @@ class DogePickBot:
             self.emit_log(
                 "warning",
                 f"Info update failed ({self.email})",
-                str(e),
+                f"{type(e).__name__}: {e}",
                 "Faucet Sync",
                 "Keyingi siklda avtomatik qayta uriniladi.",
             )
@@ -248,7 +256,7 @@ class DogePickBot:
                 ).encode()
             ).decode()
 
-            res = self.session.post(
+            claim_resp = self.session.post(
                 f"https://{self.domain}/process.php",
                 data={
                     'action':             'claim_hourly_faucet',
@@ -259,7 +267,8 @@ class DogePickBot:
                 },
                 headers=self.headers,
                 timeout=30,
-            ).json()
+            )
+            res = _loads_json_bom_safe(claim_resp)
 
             if res.get('ret') == 1:
                 self.set_status("SUCCESS")
@@ -273,7 +282,7 @@ class DogePickBot:
             self.emit_log(
                 "error",
                 f"Claim error ({self.email})",
-                str(e),
+                f"{type(e).__name__}: {e}",
                 "Auto-Claim",
                 "Internet ulanishini tekshiring.",
             )
@@ -293,6 +302,7 @@ TOKENS_FILE = os.getenv("TOKENS_FILE", "dogepick_tokens.json")
 TOKENS:      dict[str, str]                           = {}
 _data_lock  = threading.Lock()
 
+
 def _load_tokens() -> dict[str, str]:
     if os.path.exists(TOKENS_FILE):
         try:
@@ -304,12 +314,14 @@ def _load_tokens() -> dict[str, str]:
             pass
     return {}
 
+
 def _save_tokens() -> None:
     try:
         with open(TOKENS_FILE, "w", encoding="utf-8") as f:
             json.dump(TOKENS, f, indent=2)
     except Exception:
         pass
+
 
 TOKENS.update(_load_tokens())
 
@@ -333,7 +345,7 @@ async def on_startup():
 def _load_data() -> dict:
     if os.path.exists(DATA_FILE):
         try:
-            with open(DATA_FILE) as f:
+            with open(DATA_FILE, "r", encoding="utf-8") as f:
                 return json.load(f)
         except Exception:
             pass
@@ -341,7 +353,7 @@ def _load_data() -> dict:
 
 
 def _save_data(data: dict) -> None:
-    with open(DATA_FILE, "w") as f:
+    with open(DATA_FILE, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
 
 
